@@ -428,6 +428,31 @@ class TestCredentialsAndMigration(unittest.TestCase):
             loaded = cred_mod.load_credentials(kr=broken_kr)
             self.assertEqual(loaded["refresh_token"], "FB_R")
 
+    def test_non_keyring_exception_like_pywintypes_error_falls_back_safely(self):
+        class _PyWinError(Exception):
+            pass
+
+        class _WinDeniedKeyring:
+            def get_password(self, *_a):
+                raise _PyWinError(5, "CredRead", "Access Denied")
+
+            def set_password(self, *_a):
+                raise _PyWinError(5, "CredWrite", "Access Denied")
+
+            def delete_password(self, *_a):
+                raise _PyWinError(5, "CredDelete", "Access Denied")
+
+        kr = _WinDeniedKeyring()
+        with (
+            mock.patch.object(cred_mod, "default_token_path", lambda: self.fake_default),
+            mock.patch.object(cred_mod, "legacy_token_path", lambda: self.fake_legacy),
+        ):
+            self.assertFalse(cred_mod.has_saved_credentials(kr=kr))
+            self.assertIn("keyring", cred_mod.storage_description(kr=kr))
+            loc = cred_mod.save_credentials({"refresh_token": "W_R"}, kr=kr)
+            self.assertEqual(loc, self.fake_default)
+            self.assertEqual(cred_mod.load_credentials(kr=kr)["refresh_token"], "W_R")
+
     def test_custom_explicit_path_does_not_touch_keyring(self):
         custom = os.path.join(self.tmp, "custom_tok.json")
         with (

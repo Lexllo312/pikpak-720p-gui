@@ -142,7 +142,7 @@ def _keyring_get(
     backend = kr or keyring
     try:
         raw = backend.get_password(service, account)
-    except (KeyringError, RuntimeError, OSError):
+    except Exception:  # noqa: BLE001 — Windows win32ctypes/pywintypes.error 不继承 OSError/KeyringError
         return None
     if not raw:
         return None
@@ -165,7 +165,7 @@ def _keyring_set(
     try:
         backend.set_password(service, account, compact)
         return True
-    except (KeyringError, RuntimeError, OSError):
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -180,7 +180,7 @@ def _keyring_delete(
         return True
     except PasswordDeleteError:
         return False
-    except (KeyringError, RuntimeError, OSError):
+    except Exception:  # noqa: BLE001
         return False
 
 
