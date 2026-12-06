@@ -22,7 +22,7 @@ python -m venv .venv
 ### 2. 启动程序
 
 ```bat
-run.bat           :: 或 运行.bat（自动优先使用 .venv\Scripts\python.exe）
+run.bat           :: 自动优先使用 .venv\Scripts\python.exe
 :: 或手动：
 .venv\Scripts\python.exe main.py
 ```
@@ -85,7 +85,7 @@ run.bat           :: 或 运行.bat（自动优先使用 .venv\Scripts\python.ex
 | `PIKPAK_TOKEN_FILE` | 自定义凭据文件路径（不触碰系统 keyring） |
 | `PIKPAK_LOG_FILE` | 自定义运行日志路径（默认 `~/.pikpak/app.log`） |
 | `PIKPAK_ARIA2C` / `PIKPAK_FFMPEG` | 指定外部下载引擎可执行路径 |
-| `PIKPAK_PY` | 指定启动脚本（`run.bat` / `运行.bat`）使用的 Python 解释器路径 |
+| `PIKPAK_PY` | 指定启动脚本（`run.bat`）使用的 Python 解释器路径 |
 
 ---
 
@@ -105,9 +105,8 @@ $env:QT_QPA_PLATFORM="offscreen"
 pikpak-720p-gui/
 ├── pyproject.toml               依赖、打包与 pytest 配置
 ├── main.py                      程序入口（--selftest / --proxy / 启动 PySide6）
-├── run.bat / 运行.bat           Windows 启动脚本（优先使用 .venv）
+├── run.bat                      Windows 启动脚本（优先使用 .venv）
 ├── bin/                         （可选）放置便携版 aria2c.exe / ffmpeg.exe（不入 Git）
-├── docs/v2-architecture.md      v2.0 架构重构技术方案
 ├── CLAUDE.md                    AI 协作规则与模块边界说明
 ├── CHANGELOG.md                 版本更新日志
 ├── .pikpak_config.example.json  本地配置模板

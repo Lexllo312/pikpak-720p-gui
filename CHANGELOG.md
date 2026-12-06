@@ -5,7 +5,7 @@
 ## [2.0.0] - 2026-12-06
 
 ### 架构升级与新增
-- **PySide6 (Qt6) 现代桌面 UI**：全面替换旧版 Tkinter 界面（移除 `ui.py` / `ui_tabs.py` / `ui_download.py` / `ui_theme.py` / `dpi.py`），原生支持高 DPI 缩放、现代亮色卡片 QSS 主题、`QThreadPool` + Qt 信号槽异步通信（彻底消除轮询队列与 `Tcl_AsyncDelete` 隐患，字节进度信号防 >2 GiB 32 位溢出）。
+- **PySide6 (Qt6) 现代桌面 UI**：全面替换旧版 Tkinter 界面（移除 `ui.py` / `ui_tabs.py` / `ui_download.py` / `ui_theme.py` / `dpi.py`），原生支持高 DPI 缩放、现代亮色卡片 QSS 主题、守护线程 + Qt 信号槽异步通信（彻底消除轮询队列与 `Tcl_AsyncDelete` 隐患，字节进度信号防 >2 GiB 32 位溢出，关窗无锁瞬时退出不卡死）。
 - **下载引擎外置化与统一调度（`pikpak/engines.py`）**：
   - 按 `配置路径 > 环境变量（PIKPAK_ARIA2C / PIKPAK_FFMPEG） > ./bin/ > PATH` 自动探测外部引擎与版本；
   - 直链优先调用本机 **`aria2c`**（原生多线程分段、`.aria2` 断点续传，并发上限封顶 4 线程防 CDN 503；SOCKS5 代理自动让位于 `httpx` 流式引擎）；
@@ -18,7 +18,7 @@
   - HTTP 客户端迁移至 `httpx[socks]` + `tenacity` 声明式指数退避重试，原生支持 HTTP / HTTPS / SOCKS5 代理；
   - 凭据持久化迁移至 `keyring`（`pikpak/credentials.py`），自动兼容迁移 v1.0 DPAPI/明文 Token 文件并清理残留，任何后端异常（含 Windows `pywintypes.error`）均安全降级；
   - 运行日志改用标准库 `logging.handlers.RotatingFileHandler` + `SecretRedactingFilter` 脱敏过滤器。
-- **设置页引擎面板与全平台 CI**：设置页新增 `aria2c` / `ffmpeg` 实时状态、版本号与自定义路径配置；GitHub Actions CI 在 Ubuntu (`QT_QPA_PLATFORM=offscreen`) 与 Windows 上运行全量 `pytest`（含 `pytest-qt` UI 测试）；`run.bat` / `运行.bat` 优先使用 `.venv`。
+- **设置页引擎面板与全平台 CI**：设置页新增 `aria2c` / `ffmpeg` 实时状态、版本号与自定义路径配置；GitHub Actions CI 在 Ubuntu (`QT_QPA_PLATFORM=offscreen`) 与 Windows 上运行全量 `pytest`（含 `pytest-qt` UI 测试）；`run.bat` 优先使用 `.venv`（移除重复的中文批处理入口）。
 
 ## [1.0.0]
 
