@@ -1,22 +1,26 @@
 # -*- coding: utf-8 -*-
-"""持久化运行日志（纯标准库、自动脱敏、按体积轮转）。
+"""持久化运行日志：基于标准库 logging.handlers.RotatingFileHandler + 脱敏 Filter。
 
 默认写入 ~/.pikpak/app.log，支持环境变量 PIKPAK_LOG_FILE 覆盖。
 任何磁盘 I/O 异常都会静默吞掉，绝不中断主界面流程。
 """
 
+import logging
 import os
 import re
 import threading
-import time
-
-from .client import _redact_secrets
+from logging.handlers import RotatingFileHandler
 
 ENV_LOG_FILE = "PIKPAK_LOG_FILE"
 LOG_FILE_NAME = "app.log"
 MAX_LOG_BYTES = 1024 * 1024   # 单文件上限 1 MiB，超限轮转至 app.log.1
+BACKUP_COUNT = 3
 
-# 额外脱敏：拦截 Authorization Bearer 令牌与 URL 中的 token/refresh_token 参数
+# JSON 字段中的敏感令牌脱敏（也供 client.py 错误响应脱敏复用）
+_SECRET_FIELD_RE = re.compile(
+    r'("(?:access_token|refresh_token|id_token)"\s*:\s*")[^"]*(")'
+)
+# 额外脱敏：拦截 Authorization Bearer 令牌与 URL/文本中的凭据参数
 _BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-+/=]+", re.IGNORECASE)
 _KV_SECRET_RE = re.compile(
     r"((?:access_token|refresh_token|id_token|password)\s*[=:]\s*)([^\s,&;\"']+)",
@@ -24,6 +28,20 @@ _KV_SECRET_RE = re.compile(
 )
 
 _LOG_LOCK = threading.Lock()
+_LEVEL_MAP = {
+    "debug": logging.DEBUG,
+    "info": logging.INFO,
+    "ok": logging.INFO,
+    "warn": logging.WARNING,
+    "warning": logging.WARNING,
+    "err": logging.ERROR,
+    "error": logging.ERROR,
+}
+
+
+def redact_secrets(text: str) -> str:
+    """把文本里的 JSON token 字段值打码（不影响 error/error_code 等提示）。"""
+    return _SECRET_FIELD_RE.sub(r"\1***\2", text or "")
 
 
 def default_log_path() -> str:
@@ -36,40 +54,91 @@ def default_log_path() -> str:
 
 def sanitize_log_text(text: str) -> str:
     """对日志文本做凭据脱敏并折叠换行。"""
-    s = _redact_secrets(str(text or ""))
+    s = redact_secrets(str(text or ""))
     s = _BEARER_RE.sub(r"\1***", s)
     s = _KV_SECRET_RE.sub(r"\1***", s)
     return s.replace("\r", " ").replace("\n", " | ")
 
 
-def append_log(path: str | None, text: str, level: str = "info",
-               max_bytes: int = MAX_LOG_BYTES) -> None:
-    """向日志文件追加一条带时间戳的脱敏记录；path 为空串则跳过写入。"""
+class SecretRedactingFilter(logging.Filter):
+    """标准库 logging Filter：在写入 Handler 前强制对消息做凭据脱敏。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            rendered = record.getMessage()
+        except Exception:  # noqa: BLE001
+            rendered = str(record.msg)
+        record.msg = sanitize_log_text(rendered)
+        record.args = ()
+        if not hasattr(record, "tag"):
+            record.tag = record.levelname
+        return True
+
+
+def _build_formatter() -> logging.Formatter:
+    return logging.Formatter(
+        "[%(asctime)s] [%(tag)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+
+def append_log(
+    path: str | None,
+    text: str,
+    level: str = "info",
+    max_bytes: int = MAX_LOG_BYTES,
+) -> None:
+    """通过 RotatingFileHandler + SecretRedactingFilter 追加脱敏日志。
+
+    path 为空串则跳过写入；磁盘 I/O 异常静默兜底。
+    每次写入后立即关闭文件句柄，避免 Windows 下占用日志文件影响清理/测试。
+    """
     if path == "":
         return
     target = path or default_log_path()
-    ts = time.strftime("%Y-%m-%d %H:%M:%S")
     tag = (level or "info").upper()
-    line = f"[{ts}] [{tag}] {sanitize_log_text(text)}\n"
+    py_level = _LEVEL_MAP.get((level or "info").lower(), logging.INFO)
 
     with _LOG_LOCK:
+        handler = None
         try:
             directory = os.path.dirname(target)
             if directory:
                 os.makedirs(directory, mode=0o700, exist_ok=True)
-            if os.path.exists(target) and os.path.getsize(target) >= max_bytes:
-                backup = target + ".1"
-                try:
-                    os.replace(target, backup)
-                except OSError:
-                    pass
             existed = os.path.exists(target)
-            with open(target, "a", encoding="utf-8") as fh:
-                fh.write(line)
-            if not existed and os.name != "nt":
+            handler = RotatingFileHandler(
+                target,
+                maxBytes=max(1, int(max_bytes)),
+                backupCount=BACKUP_COUNT,
+                encoding="utf-8",
+                delay=True,
+            )
+            handler.setFormatter(_build_formatter())
+            handler.addFilter(SecretRedactingFilter())
+
+            record = logging.LogRecord(
+                name="pikpak",
+                level=py_level,
+                pathname=__file__,
+                lineno=0,
+                msg=str(text or ""),
+                args=(),
+                exc_info=None,
+            )
+            record.tag = tag
+            handler.handle(record)
+            handler.flush()
+
+            if not existed and os.name != "nt" and os.path.exists(target):
                 try:
                     os.chmod(target, 0o600)
                 except OSError:
                     pass
         except OSError:
             pass
+        finally:
+            if handler is not None:
+                try:
+                    handler.close()
+                except OSError:
+                    pass

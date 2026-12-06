@@ -1,4 +1,7 @@
 {
   "proxy": "",
-  "token_file": ""
+  "token_file": "",
+  "aria2c_path": "",
+  "ffmpeg_path": "",
+  "engine": "auto"
 }
