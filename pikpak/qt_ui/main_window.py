@@ -3,12 +3,11 @@
 
 from __future__ import annotations
 
-import html
 import os
 import sys
 
 from PySide6.QtCore import Qt, QThreadPool, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QTextCursor
+from PySide6.QtGui import QColor, QGuiApplication, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -16,8 +15,11 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QSizePolicy,
     QTableWidgetItem,
     QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .. import __version__ as APP_VERSION
@@ -160,9 +162,15 @@ class MainWindow(QMainWindow):
 
     # ---------------- 界面装配 ----------------
     def _build_ui(self) -> None:
+        shell = QWidget()
+        shell_layout = QVBoxLayout(shell)
+        shell_layout.setContentsMargins(10, 8, 10, 4)
+        shell_layout.setSpacing(0)
+
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(False)
-        self.setCentralWidget(self.tabs)
+        shell_layout.addWidget(self.tabs)
+        self.setCentralWidget(shell)
 
         self.tab_conn = build_conn_tab(self)
         self.tab_files = build_files_tab(self)
@@ -192,9 +200,13 @@ class MainWindow(QMainWindow):
         # 底部状态栏
         sb = self.statusBar()
         self.lbl_status = QLabel("就绪")
+        self.lbl_status.setStyleSheet("padding-left: 8px; color: #475569;")
+        self.lbl_status.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         sb.addWidget(self.lbl_status, 1)
         self.lbl_account = QLabel("未登录")
-        self.lbl_account.setStyleSheet("color: #64748B; padding-right: 8px;")
+        self.lbl_account.setStyleSheet("color: #64748B; padding-right: 10px;")
         sb.addPermanentWidget(self.lbl_account)
 
     # ---------------- 对话框抽象（便于 pytest-qt 无头改桩） ----------------
@@ -244,14 +256,18 @@ class MainWindow(QMainWindow):
 
     def log(self, text: str, level: str = "info") -> None:
         color = LOG_COLORS.get(level, LOG_COLORS["info"])
-        escaped = html.escape(str(text))
-        self.txt_log.moveCursor(QTextCursor.MoveOperation.End)
-        self.txt_log.insertHtml(
-            f'<div style="color:{color}; white-space:pre-wrap;">{escaped}</div><br>'
-        )
-        self.txt_log.moveCursor(QTextCursor.MoveOperation.End)
-        self.set_status(str(text))
-        append_log(self.log_path, str(text), level=level)
+        msg = str(text)
+        cursor = self.txt_log.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        if self.txt_log.document().characterCount() > 1:
+            cursor.insertText("\n")
+        fmt = QTextCharFormat()
+        fmt.setForeground(QColor(color))
+        cursor.insertText(msg, fmt)
+        self.txt_log.setTextCursor(cursor)
+        self.txt_log.ensureCursorVisible()
+        self.set_status(msg)
+        append_log(self.log_path, msg, level=level)
 
     # ---------------- 异步任务门控 ----------------
     def _set_busy(self, busy: bool) -> None:
@@ -461,20 +477,34 @@ class MainWindow(QMainWindow):
         self.refresh_settings()
         self.reload_dir()
 
+    def _reset_signed_out_views(self) -> None:
+        """登出或清除凭据后彻底复位目录/清晰度/下载页的旧显示状态。"""
+        self.cwd_id, self.cwd_path = "", "/"
+        self._dir_stack.clear()
+        self.cur_files, self.cur_file, self.cur_medias = [], None, []
+        self.cur_selection = []
+        self.cur_picked = None
+        self._out_name = ""
+        self.tbl_files.setRowCount(0)
+        self.tbl_quality.setRowCount(0)
+        self.lbl_path.setText("当前路径：/")
+        self.lbl_count.setText("共 0 项")
+        self.lbl_q_file.setText("未选择文件")
+        self.lbl_d_file.setText("未选择文件")
+        self.lbl_origin.setText("")
+        self.lbl_picked.setText("尚未取链接")
+        self.lbl_picked.setStyleSheet("")
+        self.txt_cmd.clear()
+        self._update_account_label()
+        self._update_empty_states()
+
     def do_logout(self) -> None:
         if not self._ask_yes_no(
             "登出", "确定要清除内存中的登录状态吗？\n（已保存的凭据不受影响）"
         ):
             return
         self._clear_client_auth()
-        self.cwd_id, self.cwd_path = "", "/"
-        self._dir_stack.clear()
-        self.cur_files, self.cur_file, self.cur_medias = [], None, []
-        self.cur_selection = []
-        self.tbl_files.setRowCount(0)
-        self.tbl_quality.setRowCount(0)
-        self._update_account_label()
-        self._update_empty_states()
+        self._reset_signed_out_views()
         self.log("已登出（内存状态已清除）", level="warn")
 
     def _update_account_label(self) -> None:
@@ -528,10 +558,13 @@ class MainWindow(QMainWindow):
         dir_color = QColor("#1D4ED8")
         for row, f in enumerate(self.cur_files):
             is_dir = f.get("kind") == "drive#folder"
+            name = f.get("name") or ""
+            size_txt = "—" if is_dir else format_size(f.get("size"))
             it_kind = QTableWidgetItem("目录" if is_dir else "文件")
             it_kind.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            it_name = QTableWidgetItem(f.get("name") or "")
-            it_size = QTableWidgetItem("—" if is_dir else format_size(f.get("size")))
+            it_name = QTableWidgetItem(name)
+            it_name.setToolTip(name)
+            it_size = QTableWidgetItem(size_txt)
             it_size.setTextAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
@@ -643,20 +676,28 @@ class MainWindow(QMainWindow):
     def _on_quality_ok(self, fi: dict) -> None:
         self.cur_medias = summarize_medias(fi)
         self.tbl_quality.setRowCount(len(self.cur_medias))
+        disabled_color = QColor("#94A3B8")
+        ok_color = QColor("#15803D")
         for row, m in enumerate(self.cur_medias):
+            has_url = bool(m["url"])
             vals = [
                 str(m["index"]),
                 m["label"],
                 str(m["height"] or "—"),
                 "是" if m["is_origin"] else "否",
                 "是" if m["is_default"] else "否",
-                "是" if m["url"] else "否",
+                "是" if has_url else "否",
                 m["expire"] or "—",
             ]
             for col, text in enumerate(vals):
                 it = QTableWidgetItem(text)
+                it.setToolTip(text)
                 if col in (0, 2, 3, 4, 5):
                     it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                if not has_url:
+                    it.setForeground(disabled_color)
+                elif col == 5:
+                    it.setForeground(ok_color)
                 self.tbl_quality.setItem(row, col, it)
         has_origin = bool(fi.get("web_content_link"))
         self.lbl_origin.setText(
@@ -1031,6 +1072,7 @@ class MainWindow(QMainWindow):
             ]
             for col, text in enumerate(vals):
                 cell = QTableWidgetItem(text)
+                cell.setToolTip(text)
                 if col in (0, 2):
                     cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 if col == 3:
@@ -1059,10 +1101,10 @@ class MainWindow(QMainWindow):
         if total and total > 0:
             if self.prog.maximum() == 0:
                 self.prog.setRange(0, 100)
-            pct = min(100, int(done * 100 / total))
-            self.prog.setValue(pct)
+            pct_f = min(100.0, done * 100.0 / total)
+            self.prog.setValue(int(pct_f))
             text = (
-                f"{done / 1048576:.1f} / {total / 1048576:.1f} MiB　"
+                f"{pct_f:.1f}%　{done / 1048576:.1f} / {total / 1048576:.1f} MiB　"
                 f"{speed / 1048576:.2f} MiB/s"
             )
         else:
@@ -1153,9 +1195,10 @@ class MainWindow(QMainWindow):
         self.lbl_engine_detail.setText("\n".join(detail_lines))
 
         # 下载页顶部紧凑状态徽章
+        eff_mode = (self.dispatcher.cfg or self.cfg).get("engine") or "auto"
         direct_label = (
             "内置精简单流"
-            if (self.cfg.get("engine") == "fallback" or not aria.available)
+            if (eff_mode == "fallback" or not aria.available)
             else f"aria2c{' ' + aria.version if aria.version else ''}"
         )
         hls_label = "ffmpeg 就绪" if ff.available else "无 ffmpeg"
@@ -1229,14 +1272,7 @@ class MainWindow(QMainWindow):
         else:
             self.log("未找到已保存的凭据", level="warn")
         self._clear_client_auth()
-        self.cwd_id, self.cwd_path = "", "/"
-        self._dir_stack.clear()
-        self.cur_files, self.cur_file, self.cur_medias = [], None, []
-        self.cur_selection = []
-        self.tbl_files.setRowCount(0)
-        self.tbl_quality.setRowCount(0)
-        self._update_account_label()
-        self._update_empty_states()
+        self._reset_signed_out_views()
         self.log("内存登录状态已清除", level="warn")
         self.refresh_settings()
 

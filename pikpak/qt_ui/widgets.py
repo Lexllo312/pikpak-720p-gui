@@ -43,8 +43,9 @@ def make_table(
     )
     tbl.setAlternatingRowColors(True)
     tbl.setShowGrid(False)
+    tbl.setWordWrap(False)
     tbl.verticalHeader().setVisible(False)
-    tbl.verticalHeader().setDefaultSectionSize(28)
+    tbl.verticalHeader().setDefaultSectionSize(30)
 
     header = tbl.horizontalHeader()
     header.setHighlightSections(False)

@@ -38,6 +38,7 @@ def build_conn_tab(app) -> QWidget:
     app.ent_proxy = QLineEdit()
     app.ent_proxy.setPlaceholderText("留空 = 直连；如 http://127.0.0.1:7897 或 socks5://127.0.0.1:7897")
     app.ent_proxy.setText(app.client.proxy or app.cfg.get("proxy") or "")
+    app.ent_proxy.returnPressed.connect(app.apply_proxy)
     row_p1.addWidget(app.ent_proxy, 1)
 
     app.btn_apply_proxy = QPushButton("应用代理")
@@ -61,6 +62,7 @@ def build_conn_tab(app) -> QWidget:
     app.ent_token = QLineEdit()
     app.ent_token.setEchoMode(QLineEdit.EchoMode.Password)
     app.ent_token.setPlaceholderText("粘贴从浏览器 mypikpak.com Local Storage → credentials 复制的 refresh_token")
+    app.ent_token.returnPressed.connect(app.import_token)
     lt.addWidget(app.ent_token, 1)
 
     app.btn_toggle_token = QPushButton("显示")
@@ -81,11 +83,13 @@ def build_conn_tab(app) -> QWidget:
     lw.addWidget(QLabel("账号："))
     app.ent_user = QLineEdit()
     app.ent_user.setPlaceholderText("邮箱或带国家码手机号")
+    app.ent_user.returnPressed.connect(app.do_login)
     lw.addWidget(app.ent_user, 2)
 
     lw.addWidget(QLabel("密码："))
     app.ent_pass = QLineEdit()
     app.ent_pass.setEchoMode(QLineEdit.EchoMode.Password)
+    app.ent_pass.returnPressed.connect(app.do_login)
     lw.addWidget(app.ent_pass, 2)
 
     app.btn_toggle_pass = QPushButton("显示")

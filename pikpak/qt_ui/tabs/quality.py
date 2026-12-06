@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -25,6 +26,7 @@ def build_quality_tab(app) -> QWidget:
 
     app.lbl_q_file = QLabel("未选择文件")
     app.lbl_q_file.setProperty("role", "subtitle")
+    app.lbl_q_file.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     root.addWidget(app.lbl_q_file)
 
     app.tbl_quality = make_table(

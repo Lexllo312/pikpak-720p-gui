@@ -34,7 +34,10 @@ _GUIDE_HTML = """
   <h3 style="color: #1D4ED8; margin-top: 18px;">可选：安装外部下载引擎（aria2c / ffmpeg）</h3>
   <p style="color: #64748B;">
     未安装时直链仍可使用内置单流引擎下载；如需多线程加速或一键内置下载 m3u8/HLS 视频，
-    可将 aria2c / ffmpeg 加入系统 PATH、放到项目 <code>bin/</code> 目录，或在 <b>「设置」</b> 页手动指定路径。
+    可将 aria2c / ffmpeg 加入系统 PATH、放到项目
+    <span style="background:#F1F5F9; padding:1px 6px; border-radius:4px;
+                 font-family: Consolas, monospace; color:#0F172A;">bin/</span>
+    目录，或在 <b>「设置」</b> 页手动指定路径。
   </p>
 </div>
 """

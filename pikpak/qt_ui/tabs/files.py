@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -42,6 +43,7 @@ def build_files_tab(app) -> QWidget:
 
     app.lbl_path = QLabel("当前路径：/")
     app.lbl_path.setProperty("role", "path")
+    app.lbl_path.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     bar.addWidget(app.lbl_path, 1)
     root.addLayout(bar)
 

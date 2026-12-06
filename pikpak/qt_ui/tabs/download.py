@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -22,8 +23,8 @@ from .files import QUALITY_VALUES
 def build_download_tab(app) -> QWidget:
     tab = QWidget()
     root = QVBoxLayout(tab)
-    root.setContentsMargins(16, 12, 16, 12)
-    root.setSpacing(8)
+    root.setContentsMargins(16, 10, 16, 10)
+    root.setSpacing(6)
 
     head_row = QHBoxLayout()
     title = QLabel("下载")
@@ -37,11 +38,13 @@ def build_download_tab(app) -> QWidget:
 
     app.lbl_d_file = QLabel("未选择文件")
     app.lbl_d_file.setProperty("role", "subtitle")
+    app.lbl_d_file.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     root.addWidget(app.lbl_d_file)
 
     # --- 选择清晰度 ---
     box_q = QGroupBox("选择清晰度")
     rq = QHBoxLayout(box_q)
+    rq.setContentsMargins(10, 8, 10, 8)
     rq.addWidget(QLabel("清晰度："))
     app.cmb_quality = QComboBox()
     app.cmb_quality.addItems(QUALITY_VALUES)
@@ -55,12 +58,14 @@ def build_download_tab(app) -> QWidget:
 
     app.lbl_picked = QLabel("尚未取链接")
     app.lbl_picked.setProperty("role", "subtitle")
+    app.lbl_picked.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     rq.addWidget(app.lbl_picked, 1)
     root.addWidget(box_q)
 
     # --- 外部工具命令 ---
     box_cmd = QGroupBox("下载命令（可复制到外部工具执行）")
     lc = QVBoxLayout(box_cmd)
+    lc.setContentsMargins(10, 8, 10, 8)
     lc.setSpacing(6)
     rc_top = QHBoxLayout()
     rc_top.addWidget(QLabel("工具："))
@@ -84,9 +89,11 @@ def build_download_tab(app) -> QWidget:
     # --- 内置一键下载 ---
     box_dl = QGroupBox("内置下载（直链优先 aria2c / 缺失降级精简单流；HLS 自动调用 ffmpeg）")
     ld = QVBoxLayout(box_dl)
-    ld.setSpacing(6)
+    ld.setContentsMargins(10, 8, 10, 8)
+    ld.setSpacing(8)
 
     rd = QHBoxLayout()
+    rd.setSpacing(10)
     app.chk_proxy = QCheckBox("走代理下载")
     app.chk_proxy.setChecked(False)
     rd.addWidget(app.chk_proxy)
@@ -119,22 +126,25 @@ def build_download_tab(app) -> QWidget:
     app.prog = QProgressBar()
     app.prog.setRange(0, 100)
     app.prog.setValue(0)
+    app.prog.setTextVisible(False)
     ld.addWidget(app.prog)
 
     app.lbl_prog = QLabel("")
     app.lbl_prog.setProperty("role", "subtitle")
+    app.lbl_prog.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     ld.addWidget(app.lbl_prog)
     root.addWidget(box_dl)
 
     # --- 批量下载队列 ---
     box_queue = QGroupBox("下载队列（文件浏览页多选后点击「批量下载选中…」）")
     lq = QVBoxLayout(box_queue)
+    lq.setContentsMargins(10, 8, 10, 8)
     app.tbl_queue = make_table(
         [
             ("#", 42, QHeaderView.ResizeMode.Fixed),
             ("文件", 280, QHeaderView.ResizeMode.Stretch),
             ("清晰度", 90, QHeaderView.ResizeMode.Fixed),
-            ("状态", 240, QHeaderView.ResizeMode.Interactive),
+            ("状态", 250, QHeaderView.ResizeMode.Interactive),
         ],
         multiselect=False,
     )

@@ -25,6 +25,9 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["pikpak*"]
 
+[tool.setuptools.package-data]
+"pikpak.qt_ui" = ["assets/*.svg"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

@@ -280,7 +280,7 @@ def test_proxy_prefill_and_apply_supports_socks5(make_window):
     assert win.ent_proxy.text() == "socks5://127.0.0.1:7897"
 
     win.ent_proxy.setText("http://127.0.0.1:7897")
-    win.apply_proxy()
+    win.ent_proxy.returnPressed.emit()
     assert cli.proxy == "http://127.0.0.1:7897"
 
     win.ent_proxy.clear()
@@ -308,11 +308,18 @@ def test_login_logout_and_clear_token_race(make_window, qtbot):
     assert win.ent_pass.text() == ""
     assert os.path.exists(win.token_path)
 
-    # 清除 token 后，在途自动登录结果应被忽略
+    # 清除 token 后，所有视图与统计标签复位，在途自动登录结果应被忽略
+    win.lbl_count.setText("共 9 项")
+    win.lbl_path.setText("当前路径：/电影")
     win.clear_token()
     assert not os.path.exists(win.token_path)
     assert win.client.access_token is None
     assert win.lbl_account.text() == "未登录"
+    assert win.lbl_count.text() == "共 0 项"
+    assert win.lbl_path.text() == "当前路径：/"
+    assert win.lbl_q_file.text() == "未选择文件"
+    assert win.lbl_d_file.text() == "未选择文件"
+    assert win.txt_cmd.toPlainText() == ""
 
     win._on_auto_login_ok("10001")
     assert win.client.access_token is None
@@ -473,6 +480,7 @@ def test_progress_handles_large_64bit_sizes_and_unknown_total(make_window):
     big_done = 3 * 1024 * 1024 * 1024   # 3 GiB
     win._on_dl_progress(big_done, big_total, 10 * 1024 * 1024.0, 0)
     assert win.prog.value() == 60
+    assert "60.0%" in win.lbl_prog.text()
     assert "MiB" in win.lbl_prog.text()
 
     # total == 0 -> 不确定脉动模式 (0, 0)

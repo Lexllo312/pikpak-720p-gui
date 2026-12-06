@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """5. 设置页：引擎检测与路径配置面板、本地配置与凭据管理、关于。"""
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
@@ -33,10 +34,12 @@ def build_settings_tab(app, app_name: str, app_version: str) -> QWidget:
     # aria2c 行
     ge.addWidget(QLabel("aria2c（直链多线程）："), 0, 0)
     app.lbl_aria2_status = QLabel("检测中…")
+    app.lbl_aria2_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
     app.lbl_aria2_status.setProperty("badge", "info")
     ge.addWidget(app.lbl_aria2_status, 0, 1)
     app.ent_aria2c_path = QLineEdit(app.cfg.get("aria2c_path") or "")
     app.ent_aria2c_path.setPlaceholderText("留空自动探测；可指定 aria2c 可执行文件完整路径")
+    app.ent_aria2c_path.returnPressed.connect(app.redetect_engines)
     ge.addWidget(app.ent_aria2c_path, 0, 2)
     app.btn_browse_aria2c = QPushButton("浏览…")
     app.btn_browse_aria2c.clicked.connect(lambda: app._browse_engine_path("aria2c"))
@@ -45,10 +48,12 @@ def build_settings_tab(app, app_name: str, app_version: str) -> QWidget:
     # ffmpeg 行
     ge.addWidget(QLabel("ffmpeg（HLS / m3u8）："), 1, 0)
     app.lbl_ffmpeg_status = QLabel("检测中…")
+    app.lbl_ffmpeg_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
     app.lbl_ffmpeg_status.setProperty("badge", "info")
     ge.addWidget(app.lbl_ffmpeg_status, 1, 1)
     app.ent_ffmpeg_path = QLineEdit(app.cfg.get("ffmpeg_path") or "")
     app.ent_ffmpeg_path.setPlaceholderText("留空自动探测；可指定 ffmpeg 可执行文件完整路径")
+    app.ent_ffmpeg_path.returnPressed.connect(app.redetect_engines)
     ge.addWidget(app.ent_ffmpeg_path, 1, 2)
     app.btn_browse_ffmpeg = QPushButton("浏览…")
     app.btn_browse_ffmpeg.clicked.connect(lambda: app._browse_engine_path("ffmpeg"))
@@ -129,8 +134,9 @@ def build_settings_tab(app, app_name: str, app_version: str) -> QWidget:
         "· 队列：全局单下载位防 503 限流；批量自动第 2 轮遇 401/403/404/410 自动刷新过期链，链路抖动保留原链续传。"
     )
     about.setWordWrap(True)
+    about.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
     about.setProperty("role", "subtitle")
-    la.addWidget(about)
+    la.addWidget(about, 1)
     root.addWidget(box_about, 1)
 
     return tab
