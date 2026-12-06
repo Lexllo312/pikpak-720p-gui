@@ -1,0 +1,21 @@
+# 本地敏感文件（含账号凭据与个人配置，切勿提交）
+.pikpak_token.json
+.pikpak_token.json.tmp
+.pikpak_config.json
+.pikpak_config.json.tmp
+.env
+.env.*
+
+# 运行日志与临时文件
+*.log
+*.log.*
+*.tmp
+*.part
+*.part.*
+*.pikpak.resume.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
