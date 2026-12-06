@@ -96,6 +96,7 @@ class PikPakClient:
         self.proxy = proxy or None
         self._transport = transport         # 仅供测试注入 httpx.MockTransport
         self._lock = threading.RLock()      # 串行化 captcha/refresh/proxy 临界区
+        self._closed = threading.Event()    # 关闭信号：无需抢锁即可唤醒退避与中止重试
         self._token_path = None             # 最近一次读写的路径，自动刷新后落盘用
         self._http: httpx.Client | None = None
         self._build_http_client()
@@ -121,14 +122,19 @@ class PikPakClient:
                 pass
 
     def close(self):
-        """关闭底层 httpx 连接池。"""
-        with self._lock:
-            if self._http is not None:
-                try:
-                    self._http.close()
-                except Exception:  # noqa: BLE001
-                    pass
-                self._http = None
+        """无锁快速关闭底层 httpx 连接池并中止一切重试退避（绝不阻塞 GUI 主线程）。"""
+        self._closed.set()
+        http = self._http
+        self._http = None
+        if http is not None:
+            try:
+                http.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _interruptible_sleep(self, seconds: float) -> None:
+        """可被 close() 立即唤醒的退避等待。"""
+        self._closed.wait(max(0.0, float(seconds)))
 
     def __enter__(self):
         return self
@@ -183,10 +189,14 @@ class PikPakClient:
         """带 tenacity 指数退避重试的请求；access_token 过期时自动刷新并重放一次。"""
         attempts = self.retries if retries is None else max(1, int(retries))
 
+        def _should_retry(exc: BaseException) -> bool:
+            return (not self._closed.is_set()) and _is_retryable_api_error(exc)
+
         retrying = Retrying(
             stop=stop_after_attempt(attempts),
             wait=wait_exponential(multiplier=0.6, min=0.6, max=6.0),
-            retry=retry_if_exception(_is_retryable_api_error),
+            retry=retry_if_exception(_should_retry),
+            sleep=self._interruptible_sleep,
             reraise=True,
         )
 
@@ -231,6 +241,8 @@ class PikPakClient:
         auth: bool = True,
         form: bool = False,
     ) -> dict:
+        if self._closed.is_set():
+            raise ApiError("客户端已关闭")
         headers = self._headers(auth=auth)
         req_kwargs: dict = {"headers": headers}
         if params:
@@ -244,14 +256,20 @@ class PikPakClient:
 
         http = self._http
         if http is None:
+            if self._closed.is_set():
+                raise ApiError("客户端已关闭")
             with self._lock:
+                if self._closed.is_set():
+                    raise ApiError("客户端已关闭")
                 if self._http is None:
                     self._build_http_client()
                 http = self._http
 
         try:
             resp = http.request(method.upper(), url, **req_kwargs)
-        except (httpx.HTTPError, OSError) as exc:
+        except (httpx.HTTPError, OSError, RuntimeError) as exc:
+            if self._closed.is_set():
+                raise ApiError("客户端已关闭") from None
             raise ApiError(f"网络错误：{exc}") from None
 
         raw = resp.text
@@ -409,6 +427,8 @@ class PikPakClient:
         order = [self.mode] + [m for m in PLATFORM_PROBE_ORDER if m != self.mode]
         tried, last = [], None
         for m in order:
+            if self._closed.is_set():
+                raise ApiError("客户端已关闭")
             try:
                 self.refresh(mode=m)
                 return self.mode
@@ -416,7 +436,7 @@ class PikPakClient:
                 msg = str(exc)
                 tried.append(m)
                 last = exc
-                if "网络错误" in msg:
+                if "网络错误" in msg or self._closed.is_set():
                     raise
         raise ApiError(
             "该 refresh_token 在所有已知平台都无法刷新（已尝试：%s）。\n"

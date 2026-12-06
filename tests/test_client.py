@@ -340,6 +340,41 @@ class TestHttpxAndTenacity(unittest.TestCase):
         self.assertNotIn("BBB", out)
         self.assertIn("4126", out)
 
+    def test_close_is_nonblocking_while_lock_held_and_aborts_backoff(self):
+        """回归：后台请求持 _lock 且处于 tenacity 退避时，主线程 close() 必须瞬时返回且唤醒退出。"""
+        import threading
+        import time
+
+        entered = threading.Event()
+        errors = []
+
+        def slow_fail_handler(_req):
+            entered.set()
+            raise httpx.ConnectError("simulated stall")
+
+        c = PikPakClient(retries=5, transport=httpx.MockTransport(slow_fail_handler))
+
+        def bg():
+            try:
+                c.with_captcha("GET:/drive/v1/files", lambda: {})
+            except ApiError as exc:
+                errors.append(str(exc))
+
+        t = threading.Thread(target=bg, daemon=True)
+        t.start()
+        self.assertTrue(entered.wait(timeout=2.0))
+        # 等进入 tenacity 退避休眠且仍持有 c._lock
+        time.sleep(0.05)
+
+        t0 = time.monotonic()
+        c.close()
+        close_elapsed = time.monotonic() - t0
+        self.assertLess(close_elapsed, 0.3, "close() 绝不可在 _lock 上阻塞主线程")
+
+        t.join(timeout=1.0)
+        self.assertFalse(t.is_alive(), "close() 应立即唤醒并中止 tenacity 退避重试")
+        self.assertTrue(errors)
+
 
 class TestCredentialsAndMigration(unittest.TestCase):
     def setUp(self):

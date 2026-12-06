@@ -33,7 +33,7 @@
 | `pikpak/engines.py` | 引擎探测、`Aria2Engine`/`FfmpegEngine`/`FallbackStreamEngine`/`DownloadDispatcher` | `aria2c` 并发封顶 ≤4 防 CDN 503；SOCKS5 代理自动让位于 `FallbackStreamEngine`；`ffmpeg` 先写 `.part.mp4` 再原子 `os.replace` |
 | `pikpak/download.py` | 防注入命令生成、`guess_out_name`、`is_hls_url` 与兼容 `Downloader` 包装 | 不可信 URL / `resolution_name` 必须净化防注入与 Windows 保留名过滤 |
 | `pikpak/queue_manager.py` | 纯逻辑批量队列调度器与全局单下载位 | 零 UI 依赖；仅调用 `file_info(usage="CACHE")`；第 2 轮遇 `401/403/404/410` 自动重取链，链路抖动保留原链续传 |
-| `pikpak/qt_ui/` | PySide6 桌面界面层（`main_window`、`workers`、`widgets`、`theme`、`tabs/*`） | 异步字节数信号使用 `object` 防 >2GiB 32 位溢出；窗口专属 `QThreadPool` 持强引用防信号 GC |
+| `pikpak/qt_ui/` | PySide6 桌面界面层（`main_window`、`workers`、`widgets`、`theme`、`tabs/*`） | 异步字节数信号使用 `object` 防 >2GiB 32 位溢出；守护线程 + `QueuedConnection` 信号，`closeEvent` 无锁快速退出不触发未响应 |
 
 ## 红线与规范
 - **严禁提交敏感文件**：`.pikpak_token.json`、`.pikpak_config.json`、`.env`、`*.log`、`bin/` 不可入 Git；日志与报错输出不得回显 `access_token`/`refresh_token`

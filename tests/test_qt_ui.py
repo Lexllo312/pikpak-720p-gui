@@ -561,3 +561,31 @@ def test_cancel_and_close_event_safety(make_window, qtbot):
     finally:
         win.queue_manager.release_slot()
 
+
+def test_close_returns_immediately_when_bg_task_is_stalled(make_window, qtbot):
+    """回归：后台网络请求卡住时关窗必须立即返回，不得触发 Windows 未响应。"""
+    win = make_window()
+    gate = threading.Event()
+    started = threading.Event()
+
+    def stalled():
+        started.set()
+        gate.wait(timeout=5.0)
+        raise RuntimeError("late error after close")
+
+    win.run_bg(stalled)
+    assert started.wait(timeout=2.0)
+
+    win._dialogs.clear()
+    t0 = time.monotonic()
+    win.close()
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.5, f"关窗耗时过长（{elapsed:.2f}s），易导致未响应"
+    assert win._closing is True
+
+    # 释放滞后后台任务，不应在关窗后弹窗或崩溃
+    gate.set()
+    qtbot.wait(80)
+    assert win._dialogs == []
+
+

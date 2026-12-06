@@ -6,7 +6,7 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import Qt, QThreadPool, QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
@@ -128,16 +128,15 @@ class MainWindow(QMainWindow):
         self._cur_item_label = ""
         self._token_cleared = False
         self._busy = False
+        self._closing = False
         self._bg_buttons: list = []
 
-        # ---- 窗口专属线程池与强引用池（防止 QRunnable 信号对象被提前 GC） ----
-        self._bg_pool = QThreadPool(self)
-        self._bg_pool.setMaxThreadCount(2)
-        self._dl_pool = QThreadPool(self)
-        self._dl_pool.setMaxThreadCount(1)
+        # ---- 活跃工作线程强引用池（防止信号对象被提前 GC） ----
         self._active_workers: set = set()
+        self._dl_worker: DownloadWorker | None = None
 
-        # ---- 批量等待下载位定时器 ----
+        # ---- 定时器 ----
+        self._auto_login_timer: QTimer | None = None
         self._queue_wait_timer = QTimer(self)
         self._queue_wait_timer.setInterval(500)
         self._queue_wait_timer.timeout.connect(self._on_queue_wait_tick)
@@ -158,7 +157,10 @@ class MainWindow(QMainWindow):
             self.log(_cfg_mod.load_error, level="warn")
 
         if auto_load_token:
-            QTimer.singleShot(120, self._try_auto_login)
+            self._auto_login_timer = QTimer(self)
+            self._auto_login_timer.setSingleShot(True)
+            self._auto_login_timer.timeout.connect(self._try_auto_login)
+            self._auto_login_timer.start(120)
 
     # ---------------- 界面装配 ----------------
     def _build_ui(self) -> None:
@@ -285,6 +287,8 @@ class MainWindow(QMainWindow):
         self._active_workers.add(worker)
 
         def _handle_ok(res):
+            if self._closing:
+                return
             self._set_busy(False)
             if on_ok:
                 try:
@@ -293,6 +297,8 @@ class MainWindow(QMainWindow):
                     self.log(f"[界面处理异常] {exc}", level="err")
 
         def _handle_err(exc):
+            if self._closing:
+                return
             self._set_busy(False)
             if on_err:
                 on_err(exc)
@@ -307,7 +313,7 @@ class MainWindow(QMainWindow):
         worker.signals.succeeded.connect(_handle_ok, Qt.ConnectionType.QueuedConnection)
         worker.signals.failed.connect(_handle_err, Qt.ConnectionType.QueuedConnection)
         worker.signals.finished.connect(_handle_fin, Qt.ConnectionType.QueuedConnection)
-        self._bg_pool.start(worker)
+        worker.start()
         return True
 
     # ---------------- 空状态更新 ----------------
@@ -876,6 +882,13 @@ class MainWindow(QMainWindow):
 
         worker = DownloadWorker(_task)
         self._active_workers.add(worker)
+        self._dl_worker = worker
+
+        def _on_fin():
+            self._active_workers.discard(worker)
+            if self._dl_worker is worker:
+                self._dl_worker = None
+
         worker.signals.progress.connect(
             self._on_dl_progress, Qt.ConnectionType.QueuedConnection
         )
@@ -892,10 +905,9 @@ class MainWindow(QMainWindow):
             self._on_single_failed, Qt.ConnectionType.QueuedConnection
         )
         worker.signals.finished.connect(
-            lambda: self._active_workers.discard(worker),
-            Qt.ConnectionType.QueuedConnection,
+            _on_fin, Qt.ConnectionType.QueuedConnection
         )
-        self._dl_pool.start(worker)
+        worker.start()
 
     def batch_download(self) -> None:
         if not self._require_login():
@@ -983,6 +995,13 @@ class MainWindow(QMainWindow):
 
         worker = DownloadWorker(_task)
         self._active_workers.add(worker)
+        self._dl_worker = worker
+
+        def _on_fin():
+            self._active_workers.discard(worker)
+            if self._dl_worker is worker:
+                self._dl_worker = None
+
         worker.signals.queue_changed.connect(
             self._render_queue, Qt.ConnectionType.QueuedConnection
         )
@@ -1002,10 +1021,9 @@ class MainWindow(QMainWindow):
             self._on_single_failed, Qt.ConnectionType.QueuedConnection
         )
         worker.signals.finished.connect(
-            lambda: self._active_workers.discard(worker),
-            Qt.ConnectionType.QueuedConnection,
+            _on_fin, Qt.ConnectionType.QueuedConnection
         )
-        self._dl_pool.start(worker)
+        worker.start()
 
     def _on_queue_wait_tick(self) -> None:
         if not self.queue_manager.is_busy:
@@ -1061,6 +1079,8 @@ class MainWindow(QMainWindow):
 
     # ---------------- 下载信号槽 ----------------
     def _render_queue(self, snapshot: list[dict]) -> None:
+        if self._closing:
+            return
         self.tbl_queue.setRowCount(len(snapshot))
         for row, it in enumerate(snapshot):
             status = str(it.get("status") or "")
@@ -1088,6 +1108,8 @@ class MainWindow(QMainWindow):
     def _on_dl_item_started(
         self, idx: int, total: int, name: str, label: str, _session: int
     ) -> None:
+        if self._closing:
+            return
         self._cur_item_label = f"[{idx + 1}/{total}] {name}"
         self.prog.setRange(0, 100)
         self.prog.setValue(0)
@@ -1096,6 +1118,8 @@ class MainWindow(QMainWindow):
     def _on_dl_progress(
         self, done: int, total: int, speed: float, session: int
     ) -> None:
+        if self._closing:
+            return
         if session and not self.queue_manager.is_current_session(session):
             return
         if total and total > 0:
@@ -1116,22 +1140,30 @@ class MainWindow(QMainWindow):
         self.lbl_prog.setText(f"{prefix}　{text}" if prefix else text)
 
     def _on_dl_note(self, text: str) -> None:
+        if self._closing:
+            return
         self.lbl_prog.setText(text)
         self.log(text, level="info")
 
     def _on_single_done(self, dest: str) -> None:
+        if self._closing:
+            return
         self.prog.setRange(0, 100)
         self.prog.setValue(100)
         self.lbl_prog.setText(f"完成：{dest}")
         self.log(f"下载完成：{dest}", level="ok")
 
     def _on_single_cancelled(self) -> None:
+        if self._closing:
+            return
         self.prog.setRange(0, 100)
         self.prog.setValue(0)
         self.lbl_prog.setText("已取消")
         self.log("下载已取消", level="warn")
 
     def _on_single_failed(self, exc: Exception) -> None:
+        if self._closing:
+            return
         self.prog.setRange(0, 100)
         self.lbl_prog.setText("下载失败")
         msg = friendly_download_error(exc)
@@ -1140,6 +1172,8 @@ class MainWindow(QMainWindow):
         self._show_error("下载失败", msg)
 
     def _on_batch_done(self, summary: BatchSummary) -> None:
+        if self._closing:
+            return
         self._cur_item_label = ""
         self.prog.setRange(0, 100)
         if summary.ok and not (summary.failed or summary.skipped or summary.cancelled):
@@ -1282,12 +1316,20 @@ class MainWindow(QMainWindow):
             if not self._ask_yes_no("确认退出", "仍有下载进行中，确定要退出吗？"):
                 event.ignore()
                 return
+            self._closing = True
             self.queue_manager.cancel()
             self.set_status("正在停止下载…")
-            self._dl_pool.waitForDone(5000)
+            if self._dl_worker is not None:
+                # 仅短暂等待子进程（aria2c/ffmpeg）收到终止信号，绝不长时间卡死主线程
+                self._dl_worker.join(timeout=0.5)
+        else:
+            self._closing = True
 
+        if self._auto_login_timer is not None:
+            self._auto_login_timer.stop()
         self._queue_wait_timer.stop()
-        self._bg_pool.waitForDone(2000)
+
+        # 无锁立即中断所有在途 HTTP 请求与 tenacity 退避，不等待后台守护线程
         close_fn = getattr(self.client, "close", None)
         if callable(close_fn):
             try:

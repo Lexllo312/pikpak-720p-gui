@@ -219,17 +219,17 @@ def _terminate_process(proc: subprocess.Popen, *, send_q: bool = False) -> None:
         try:
             proc.stdin.write("q\n")
             proc.stdin.flush()
-            proc.wait(timeout=2.0)
+            proc.wait(timeout=0.8)
             return
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
     try:
         proc.terminate()
-        proc.wait(timeout=3.0)
+        proc.wait(timeout=1.0)
     except (OSError, subprocess.SubprocessError):
         try:
             proc.kill()
-            proc.wait(timeout=2.0)
+            proc.wait(timeout=0.5)
         except (OSError, subprocess.SubprocessError):
             pass
 
@@ -771,10 +771,23 @@ class FallbackStreamEngine(BaseEngine):
             os.makedirs(dest_dir, exist_ok=True)
         part = abs_dest + ".part"
 
+        def _should_retry(exc: BaseException) -> bool:
+            if is_cancelled and is_cancelled():
+                return False
+            return _is_retryable_stream_error(exc)
+
+        def _cancel_aware_sleep(seconds: float) -> None:
+            deadline = time.monotonic() + max(0.0, float(seconds))
+            while time.monotonic() < deadline:
+                if is_cancelled and is_cancelled():
+                    return
+                time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+
         retrying = Retrying(
             stop=stop_after_attempt(self.attempts),
             wait=wait_exponential(multiplier=0.5, min=0.5, max=4.0),
-            retry=retry_if_exception(_is_retryable_stream_error),
+            retry=retry_if_exception(_should_retry),
+            sleep=_cancel_aware_sleep,
             reraise=True,
         )
 
