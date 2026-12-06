@@ -1,20 +1,38 @@
-# PikPak 720p 下载器（Tkinter 图形界面）
+# PikPak 720p 下载器 v2.0（PySide6 图形界面）
 
-从 PikPak 网盘取**转码版直链**（默认「有链接的最高清晰度」，通常是 720p），
-体积远小于原始文件。纯 Python 标准库实现，**零第三方依赖**。
+从 PikPak 网盘精准提取**转码版直链**（默认「有链接的最高清晰度」，通常是 720p），体积远小于原始文件。
+v2.0 全面升级为 **PySide6 (Qt6) 现代桌面客户端** + **`aria2c` / `ffmpeg` 外置下载引擎** + **`httpx` / `tenacity` / `keyring`** 标准化基础设施（v1.0 纯标准库版本保留在初始提交中可随时回溯）。
 
 ---
 
 ## 快速开始
 
-```bat
-run.bat           :: 或 运行.bat / python main.py
+### 1. 安装依赖（推荐使用 `uv` 或 `pip` 创建 `.venv`）
+
+```powershell
+# 方式一：使用 uv（推荐，更快）
+uv venv .venv --python 3.13
+uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
+
+# 方式二：使用标准 venv + pip
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
-1. 打开「**登录指南**」页，按步骤完成首次登录（推荐导入 refresh_token，绕过验证码）
-2. 「文件浏览」页加载目录，选中视频
-3. 「下载」页取链接后用内置下载，或复制 IDM / Gopeed / aria2c / ffmpeg 命令
-4. 多个视频：文件浏览页 `Ctrl` / `Shift` 多选 → 「批量下载选中…」→ 选保存目录
+### 2. 启动程序
+
+```bat
+run.bat           :: 或 运行.bat（自动优先使用 .venv\Scripts\python.exe）
+:: 或手动：
+.venv\Scripts\python.exe main.py
+```
+
+### 3. 基本使用流程
+
+1. 打开「**登录指南**」页，按步骤完成首次登录（推荐导入 `refresh_token`，绕过验证码）
+2. 在「**文件浏览**」页加载目录，选中视频查看清晰度，或 `Ctrl` / `Shift` 多选后点「批量下载选中…」
+3. 在「**下载**」页取链接后使用内置一键下载（直链自动调 `aria2c`，无则降级内置精简单流；m3u8/HLS 自动调 `ffmpeg`），或复制 IDM / Gopeed / aria2c / ffmpeg 命令
+4. 在「**设置**」页查看 `aria2c` / `ffmpeg` 检测状态、版本号并可指定自定义可执行路径
 
 ---
 
@@ -22,111 +40,61 @@ run.bat           :: 或 运行.bat / python main.py
 
 | 页 | 功能 |
 |---|---|
-| **连接** | 代理设置（建议使用代理，推荐亚洲节点）、连通测试、导入 Token / 账号密码登录、日志 |
-| **文件浏览** | 目录导航、文件列表、**多选 + 批量下载** |
-| **清晰度** | 全部档位：清晰度 / 高度 / 是否原始 / 是否有链接 / 过期时间 |
-| **下载** | 选档取链接、四种外部工具命令、内置下载（进度 / 取消 / 续传 / 自适应线程）、**下载队列**、「重试未完成项」 |
-| **设置** | 配置与 Token 路径、保存默认代理、清除 Token、关于 |
-| **登录指南** | 首次登录的图文步骤（方式 A 导入 Token / 方式 B 账号密码） |
+| **连接** | HTTP / SOCKS5 代理设置、连通测试、导入 Token / 账号密码登录、脱敏实时日志 |
+| **文件浏览** | O(1) 目录栈导航、文件列表、空状态引导、**多选 + 批量清晰度下载** |
+| **清晰度** | 全部档位：清晰度 / 高度 / 是否原始 / 是否有链接 / 过期时间，双击可用档位直达下载页 |
+| **下载** | 选档取链、引擎状态徽章、四种外部命令、内置下载（进度 / 取消 / 续传）、**下载队列**、「重试未完成项」 |
+| **设置** | **引擎检测与路径配置面板**（`aria2c` / `ffmpeg`）、keyring 凭据状态、默认代理、日志路径、关于 |
+| **登录指南** | 首次登录图文步骤（方式 A 导入 Token / 方式 B 账号密码）与外部引擎配置说明 |
 
 ---
 
-## 核心特性
+## 下载引擎调度机制
 
-- **选档精确**：按 `resolution_name` / `video.height` 匹配；请求 720p 绝不会拿到原始档；
-  `best` = **有链接的最高档**（同高度平局优先转码版，更省空间）
-- **批量排队**：顺序下载；单项失败自动重试一轮；无链接项跳过不中断整批；
-  同名同档自动追加 `(2)`、`(3)` 后缀，互不覆盖
-- **全局单下载位**：任何时刻只有一个下载在跑——并发会把 CDN 并发数推高被 503 限流，
-  还会让进度条串位；队列遇到下载位被占用时显示「等待当前下载结束…」并自动排队
-- **断点续传**：并行路径用 `.pikpak.resume.json`，单线程路径用 `.part.src` 归属标记；
-  取消 / 失败保留进度；链接或大小不符自动丢弃重下（宁可重下，不出损坏文件）
-- **完整性校验**：字节数校验通过后才原子落地；目标文件被占用时保留完整 `.part` 并给出指引
-- **提示非打断**：成功 / 取消不弹模态框（进度栏 + 队列表 + 日志呈现）；仅失败诊断弹窗
-- **其它**：高 DPI 适配、网络全后台线程界面不卡、Token 经 DPAPI 加密（Windows）
+程序按 `配置显式路径 > 环境变量（PIKPAK_ARIA2C / PIKPAK_FFMPEG） > ./bin/ > 系统 PATH` 自动探测本机引擎：
 
----
-
-## 内置下载器机制
-
-| 机制 | 说明 |
-|---|---|
-| 分段并发 | 界面可选 1 / 2 / 4 线程（默认 2）。实测 2 线程最优；8 线程更慢且频繁被 CDN 以 503 拒绝 |
-| 自适应线程 | 先测单连接速度：≥ 3 MiB/s 保持低并发，否则升到设定值（上限 4）；探测可被取消打断 |
-| 多通路重试 | 链路类错误指数退避重试；直连 / 代理双通路 + 多 IP 轮换（TLS 始终按真实域名校验证书） |
-| 自动降级 | 不支持 Range 或并发失败 → 单线程顺序下载 |
-| 续传判据 | 链接一致 + 总大小一致 + 分段划分一致；以磁盘实际大小为准，不轻信元数据 |
-| 失败保留 | 开启续传时，失败 / 取消均保留 `.part` 与分段，重试接着下而非从零开始 |
-
----
-
-## 外部下载工具命令
-
-「下载」页的下拉框只影响生成的命令文本（需本机已安装对应工具）：
-
-| 工具 | 生成内容 | 适用场景 |
+| 链接类型 | 引擎状态 | 实际行为 |
 |---|---|---|
-| **IDM** | `IDMan.exe /d "链接" /p "目录" /f "文件名" /a` | Windows 图形界面多线程；报 403 时去「站点管理」补 Referer / UA |
-| **Gopeed** | URL / Referer / User-Agent 三行字段 | 免费开源跨平台，新建任务时粘贴 |
-| **aria2c** | 命令行（16 连接、可续传） | 服务器 / 脚本化批量下载 |
-| **ffmpeg** | `-headers "Referer: …" -user_agent … -c copy` | **m3u8 + AES-128 加密分片的唯一正确选择**（其它工具只会得到碎片或"有画没声"） |
+| **HLS / `.m3u8` 流** | 已检测到 `ffmpeg` | 自动走 **`FfmpegEngine`**（支持 AES-128 解密合并、`-progress pipe:1` 实时进度、先写 `.part.mp4` 再原子 `os.replace`） |
+| **HLS / `.m3u8` 流** | 未安装 `ffmpeg` | 弹窗给出清晰安装指引，并自动切换命令区为 `ffmpeg` 命令供复制；批量模式优先选同文件直链，仅含 m3u8 则跳过 |
+| **普通直链** | 已检测到 `aria2c` | 自动走 **`Aria2Engine`**（并发封顶 ≤4 线程防 CDN 503、原生 `.aria2` 断点续传、HTTP 代理支持；SOCKS5 代理时自动让位于内置 `httpx` 流式引擎） |
+| **普通直链** | 未安装 `aria2c` | 自动降级 **`FallbackStreamEngine`**（`httpx.stream` 单连接 + `.part.src` 来源校验 + HTTP 416 自动重下 + 原子落地） |
 
-所有命令均自动注入 Referer 与 User-Agent——PikPak CDN 缺失这两个请求头会返回 403。
-
----
-
-## 网络与代理
-
-- 连接页提示：**建议使用代理，推荐亚洲节点**（Clash Verge 默认地址 `http://127.0.0.1:7897`）
-- 下载默认**直连优先、代理后备**；勾选「走代理下载」则代理优先
-- 直连受阻时程序自动重试并轮换通路；仍失败时弹窗附带诊断与可操作建议
+> 可将便携版 `aria2c.exe` / `ffmpeg.exe` 直接放入项目根目录下的 `bin/` 文件夹（已加入 `.gitignore`），无需配置系统环境变量即可识别。
 
 ---
 
-## Token 与安全
+## 核心特性与业务铁律
 
-- 保存于 `~/.pikpak/.pikpak_token.json`：Windows 经 **DPAPI** 加密（仅当前用户可解），
-  其它系统为明文 + 0600 权限；目录 0700
-- 旧版存于项目根目录的明文文件，首次启动自动加密迁移并删除；
-  「设置 → 清除已保存的 Token」会连同旧残留一并清理
-- refresh_token 是**一次性**的：导入**前**请关闭浏览器里已登录的 PikPak 页面与官方客户端，
-  避免它们再次刷新把 token 抢走
+- **选档防误下**：请求具体高度（如 `720`）时**绝不静默返回原始档**；`best` = 有链接的最高档（同高度平局优先转码版）
+- **协议安全**：Web 端刷新绝不发送 `client_secret`；取转码档位必须使用 `usage=CACHE`；`list_files` 缺失 `files` 字段必须报错
+- **批量队列状态机**：抽离为无 UI 依赖的 `pikpak/queue_manager.py`；全局单下载位防 503 限流；同名同档自动追加 `(2)` 后缀；批量第 2 轮遇 `401/403/404/410` 自动重取链接，链路抖动保留原链接断点续传
+- **安全凭据与脱敏日志**：
+  - 默认存入系统密钥环 **`keyring`**（Windows 凭据管理器 / macOS Keychain / Linux SecretService），首次运行自动迁移 v1.0 的 `~/.pikpak/.pikpak_token.json` 与根目录明文文件并清理旧残留
+  - 运行日志基于标准库 `logging.handlers.RotatingFileHandler` + 脱敏 `SecretRedactingFilter` 落盘至 `~/.pikpak/app.log`
 
 ---
 
-## 配置、环境变量与日志
+## 配置与环境变量
 
-优先级：`命令行参数 > 环境变量 > .pikpak_config.json > 内置默认值`（配置模板见 `.pikpak_config.example.json`）。
+优先级：`命令行参数 > 环境变量 > .pikpak_config.json > 内置默认值`（配置模板见 `.pikpak_config.example.json`；外部引擎以配置显式路径为第一优先级）。
 
 | 环境变量 | 说明 |
 |---|---|
-| `PIKPAK_PROXY` | 启动代理（如 `http://127.0.0.1:7897`），覆盖配置文件 |
-| `PIKPAK_TOKEN_FILE` | 自定义 Token 存储路径（默认 `~/.pikpak/.pikpak_token.json`） |
-| `PIKPAK_LOG_FILE` | 自定义运行日志路径（默认 `~/.pikpak/app.log`，自动脱敏且超 1 MiB 轮转） |
-| `PIKPAK_PY` | 指定启动脚本（`run.bat` / `运行.bat`）使用的 `python.exe` 路径 |
-
----
-
-## 排错
-
-| 现象 | 处理 |
-|---|---|
-| `invalid_grant / error_code 4126` | token 已被其它程序轮换：关闭浏览器页面 / 官方客户端 → 重新登录并复制**最新** refresh_token → 导入 |
-| `captcha_invalid … result:review` | 密码登录需人工验证码 → 改用「导入 Token」 |
-| `HTTP 403` | 缺 Referer / UA：使用程序生成的命令或内置下载 |
-| 「档位共 0 个」 | 文件不是视频 / 仍在转码 / 需会员 / 分享资源未生成转码档 |
-| 「档位存在但没有可用链接」 | 该档需会员或未转码：换档，或直接用 `best` |
-| 下载报 ConnectionReset / SSL EOF | 域名被针对性阻断：换亚洲节点、Clash 切全局、或换网络环境 |
-| 「目标文件被占用」 | 关闭占用程序后点「重试未完成项」（完整 `.part` 已保留，不会重下） |
+| `PIKPAK_PROXY` | 启动代理（如 `http://127.0.0.1:7897` 或 `socks5://127.0.0.1:7897`） |
+| `PIKPAK_TOKEN_FILE` | 自定义凭据文件路径（不触碰系统 keyring） |
+| `PIKPAK_LOG_FILE` | 自定义运行日志路径（默认 `~/.pikpak/app.log`） |
+| `PIKPAK_ARIA2C` / `PIKPAK_FFMPEG` | 指定外部下载引擎可执行路径 |
+| `PIKPAK_PY` | 指定启动脚本（`run.bat` / `运行.bat`）使用的 Python 解释器路径 |
 
 ---
 
 ## 测试
 
-```bat
-python -m unittest discover -s tests     :: 全部测试
-python tests/test_ui.py                  :: 仅界面（含批量队列）
-python main.py --selftest                :: 导入自检（不开窗口）
+```powershell
+.venv\Scripts\python.exe main.py --selftest      # 导入、签名与引擎探测自检
+$env:QT_QPA_PLATFORM="offscreen"
+.venv\Scripts\python.exe -m pytest               # 全量单测（含 pytest-qt 界面测试）
 ```
 
 ---
@@ -135,33 +103,32 @@ python main.py --selftest                :: 导入自检（不开窗口）
 
 ```text
 pikpak-720p-gui/
-├── main.py                      程序入口（含 --selftest）
-├── run.bat / 运行.bat           Windows 启动脚本（英文 / 中文入口）
+├── pyproject.toml               依赖、打包与 pytest 配置
+├── main.py                      程序入口（--selftest / --proxy / 启动 PySide6）
+├── run.bat / 运行.bat           Windows 启动脚本（优先使用 .venv）
+├── bin/                         （可选）放置便携版 aria2c.exe / ffmpeg.exe（不入 Git）
+├── docs/v2-architecture.md      v2.0 架构重构技术方案
 ├── CLAUDE.md                    AI 协作规则与模块边界说明
 ├── CHANGELOG.md                 版本更新日志
 ├── .pikpak_config.example.json  本地配置模板
-├── .github/workflows/test.yml   GitHub Actions 自动测试流水线
-├── scripts/pre_commit_check.py  本地 Git pre-commit 快速门禁
+├── .github/workflows/test.yml   GitHub Actions CI（Ubuntu offscreen + Windows）
+├── scripts/pre_commit_check.py  本地 Git pre-commit 门禁
 ├── pikpak/
-│   ├── constants.py             API 主机 / 平台凭据 / 签名盐表
+│   ├── constants.py             API 主机 / 三端凭据 / 签名盐表
 │   ├── signing.py               captcha 签名与设备标识（纯函数）
 │   ├── media.py                 medias 解析与选档（纯函数）
-│   ├── client.py                HTTP 客户端（登录 / 刷新 / 列目录 / 详情、DPAPI 落盘）
-│   ├── config.py                本地配置读写
-│   ├── logging_util.py          脱敏持久化运行日志（按体积轮转）
-│   ├── download.py              命令生成 + HLS 识别 + 内置分段续传下载器
-│   ├── dpi.py                   Windows 高 DPI 感知
-│   ├── ui_theme.py              样式常量与控件工厂
-│   ├── ui_tabs.py               6 个标签页的布局与空状态装配
-│   ├── ui_download.py           下载与批量队列控制器（HLS 拦截 / 过期链接自动刷新）
-│   └── ui.py                    主窗口壳、后台队列、忙碌态与目录导航栈
-└── tests/                       test_core / test_ui / test_platform
+│   ├── config.py                本地配置读写（代理 / token / 引擎路径与策略）
+│   ├── credentials.py           keyring 跨平台凭据管理 + v1.0 自动迁移
+│   ├── logging_util.py          RotatingFileHandler + SecretRedactingFilter 脱敏日志
+│   ├── client.py                httpx.Client + tenacity 协议客户端
+│   ├── engines.py               引擎探测 + Aria2 / Ffmpeg / FallbackStream / Dispatcher
+│   ├── download.py              防注入命令生成 + HLS 识别 + 兼容 Downloader 包装
+│   ├── queue_manager.py         无 UI 纯逻辑批量队列调度器
+│   └── qt_ui/                   PySide6 现代桌面界面（主窗、信号槽 Worker、6 个业务页）
+└── tests/
+    ├── test_core.py             签名、选档、日志脱敏、过期链接识别
+    ├── test_client.py           三端探测、CACHE/FETCH、httpx/tenacity、keyring 迁移
+    ├── test_engines.py          引擎探测、aria2c/ffmpeg 命令与进度解析、单流断点续传
+    ├── test_queue.py            不依赖 Qt 的批量队列全场景纯单测
+    └── test_qt_ui.py            pytest-qt 界面冒烟、忙碌禁用态、空状态与引擎面板测试
 ```
-
----
-
-## 环境要求
-
-- **Python 3.10+**（实测 3.14）
-- **tkinter**（Python 官方安装包自带；Linux 需 `apt install python3-tk`）
-- 无需 pip 安装任何包

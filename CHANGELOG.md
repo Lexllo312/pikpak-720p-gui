@@ -2,24 +2,24 @@
 
 本文件记录项目的主要功能变更、缺陷修复与工程化改进，遵循语义化版本号（`主.次.修订`）。
 
-## [Unreleased]
+## [2.0.0] - 2026-12-06
 
-### 新增
-- **批量下载清晰度选择**：在「文件浏览」页「批量下载选中…」旁新增清晰度下拉框（默认 `best`，支持 `720 / 1080p / 480 / origin`），并随队列项持久化供重试复用。
-- **HLS / m3u8 识别与保护**：新增 `is_hls_url()`；单文件取链命中 `.m3u8` 自动切换 `ffmpeg` 命令并拦截内置下载，批量模式优先选择非 HLS 直链，仅含 m3u8 时跳过并提示原因。
-- **UX 反馈增强**：后台任务执行期间自动禁用异步触发按钮防重复点击；为「文件浏览 / 清晰度 / 下载队列」三处列表补齐空状态引导提示（含未登录一键跳转连接页按钮）。
-- **脱敏持久化运行日志**：新增 `pikpak/logging_util.py`，运行日志按体积自动轮转并脱敏落盘至 `~/.pikpak/app.log`（支持 `PIKPAK_LOG_FILE` 覆盖），在「设置」页展示路径。
-- **工程化与协作基础设施**：新增 `CLAUDE.md` 项目规则、`.gitattributes`（统一 LF）、`.pikpak_config.example.json` 配置模板、`run.bat` 英文入口、`LICENSE`、`.github/workflows/test.yml` CI 流水线及本地 `pre-commit` 校验脚本 `scripts/pre_commit_check.py`。
-
-### 修复与优化
-- **自适应线程续传复用**：新增 `ResumeState.saved_threads()`，修复 `auto_threads` 降级后重启下载丢弃已下分段的问题；修正 `_pick_threads` 探测日志文案。
-- **消除代理通路无效多 IP 重复重试**：`Downloader.run()` 拆分为 `legs`，仅直连路由解析并轮换 IPv4，代理路由只按域名尝试一次。
-- **批量自动第 2 轮刷新过期直链**：第 1 轮遇到 `401/403/404/410` 等疑似过期错误时自动第 2 轮重取链接，普通网络抖动仍保留原链接以支持断点续传。
-- **批量取链请求数减半**：`_fetch_best_link()` 改为直接调用 `file_info(usage="CACHE")`，去掉无用的 `FETCH` 请求。
-- **返回上级目录 O(1) 化**：引入 `_dir_stack` 目录导航栈，常规返回上级无需从根目录逐级 `resolve_path`。
-- **URL 防注入补全**：`_URL_UNSAFE` 补全对 `$`、`` ` ``、`\` 的百分号编码。
-- **UI 架构拆分与一致性**：将 `pikpak/ui.py` 拆分为 `ui.py`、`ui_tabs.py`、`ui_download.py`，消除 Tab 硬编码数字索引，统一从 `pikpak.__version__` 读取版本号；`PikPakClient.set_proxy()` / `clear_auth()` 持锁保护；`load_config()` 入口复位 `load_error`。
+### 架构升级与新增
+- **PySide6 (Qt6) 现代桌面 UI**：全面替换旧版 Tkinter 界面（移除 `ui.py` / `ui_tabs.py` / `ui_download.py` / `ui_theme.py` / `dpi.py`），原生支持高 DPI 缩放、现代亮色卡片 QSS 主题、`QThreadPool` + Qt 信号槽异步通信（彻底消除轮询队列与 `Tcl_AsyncDelete` 隐患，字节进度信号防 >2 GiB 32 位溢出）。
+- **下载引擎外置化与统一调度（`pikpak/engines.py`）**：
+  - 按 `配置路径 > 环境变量（PIKPAK_ARIA2C / PIKPAK_FFMPEG） > ./bin/ > PATH` 自动探测外部引擎与版本；
+  - 直链优先调用本机 **`aria2c`**（原生多线程分段、`.aria2` 断点续传，并发上限封顶 4 线程防 CDN 503；SOCKS5 代理自动让位于 `httpx` 流式引擎）；
+  - HLS / `.m3u8` 流原生调用本机 **`ffmpeg`** 实现一键内置下载（含 AES-128 解密合并、`-progress pipe:1` 进度解析与 `.part.mp4` 原子落地）；
+  - 未装 `aria2c` 时直链自动降级为基于 `httpx.stream` 的 **`FallbackStreamEngine`**（保留 `.part.src` 来源校验、HTTP 416 自动重下与原子落地）；
+  - 精简 `pikpak/download.py`，砍掉 ~800 行手写多线程分段/自适应测速/IP 固定代码，保留防注入命令生成与 HLS 识别。
+- **无 UI 批量队列状态机（`pikpak/queue_manager.py`）**：抽离纯 Python 批量调度器，完整保留全局单下载位、会话号防进度串位、同名 `(2)` 去重、`usage=CACHE` 减半请求以及第 2 轮 `401/403/404/410` 过期链接自动刷新。
+- **基础设施标准化**：
+  - 引入 `pyproject.toml` 统一管理依赖与 `pytest` / `pytest-qt` 配置；
+  - HTTP 客户端迁移至 `httpx[socks]` + `tenacity` 声明式指数退避重试，原生支持 HTTP / HTTPS / SOCKS5 代理；
+  - 凭据持久化迁移至 `keyring`（`pikpak/credentials.py`），自动兼容迁移 v1.0 DPAPI/明文 Token 文件并清理残留，任何后端异常（含 Windows `pywintypes.error`）均安全降级；
+  - 运行日志改用标准库 `logging.handlers.RotatingFileHandler` + `SecretRedactingFilter` 脱敏过滤器。
+- **设置页引擎面板与全平台 CI**：设置页新增 `aria2c` / `ffmpeg` 实时状态、版本号与自定义路径配置；GitHub Actions CI 在 Ubuntu (`QT_QPA_PLATFORM=offscreen`) 与 Windows 上运行全量 `pytest`（含 `pytest-qt` UI 测试）；`run.bat` / `运行.bat` 优先使用 `.venv`。
 
 ## [1.0.0]
 
-- 初始完整可用版本：零第三方依赖纯 Python Tkinter 客户端，支持多平台 Token 自动探测刷新、DPAPI 加密存储、文件浏览与多选批量排队、4 种外部工具命令生成、多线程分段断点续传内置下载器。
+- 初始完整可用版本：零第三方依赖纯 Python Tkinter 客户端，支持多平台 Token 自动探测刷新、DPAPI 加密存储、文件浏览与多选批量排队、4 种外部工具命令生成、多线程分段断点续传内置下载器、脱敏日志、批量清晰度选择与 HLS 识别保护。
