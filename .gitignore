@@ -14,8 +14,15 @@
 *.part.*
 *.pikpak.resume.json
 
-# Python
+# 可选便携外部引擎（不入 Git）
+bin/
+
+# Python / 测试与构建产物
 __pycache__/
 *.py[cod]
 .venv/
 venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/

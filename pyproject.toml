@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pikpak-720p-gui"
+version = "2.0.0"
+description = "PikPak 720p 转码直链提取与批量下载桌面客户端（PySide6 / aria2c / ffmpeg）"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6>=6.7",
+    "httpx[socks]>=0.27",
+    "tenacity>=9.0",
+    "keyring>=25.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-qt>=4.4",
+]
+
+[tool.setuptools.packages.find]
+include = ["pikpak*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+qt_api = "pyside6"
+addopts = "-v"

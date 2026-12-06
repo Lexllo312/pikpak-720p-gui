@@ -51,10 +51,20 @@ def _run(cmd: list[str]) -> bool:
     return res.returncode == 0
 
 
+def _preferred_python() -> str:
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for rel in (os.path.join(".venv", "Scripts", "python.exe"),
+                os.path.join(".venv", "bin", "python")):
+        cand = os.path.join(root, rel)
+        if os.path.exists(cand):
+            return cand
+    return sys.executable
+
+
 def main() -> int:
     if not _check_staged_secrets():
         return 1
-    py = sys.executable
+    py = _preferred_python()
     if not _run([py, "main.py", "--selftest"]):
         return 1
     if not _run([py, "tests/test_core.py"]):
