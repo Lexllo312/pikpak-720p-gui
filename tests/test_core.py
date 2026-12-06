@@ -292,7 +292,7 @@ class TestExpiredLinkDetection(unittest.TestCase):
     """纯函数验证：不启 Tk 窗口也能校验过期链接特征"""
 
     def test_detects_expired_status_markers(self):
-        from pikpak.ui_download import _looks_like_expired_link
+        from pikpak.queue_manager import looks_like_expired_link
         for msg in (
             "HTTP 403 Forbidden",
             "HTTP Error 403: Forbidden",
@@ -300,13 +300,13 @@ class TestExpiredLinkDetection(unittest.TestCase):
             "HTTP 401 Unauthorized",
             "链接已过期",
         ):
-            self.assertTrue(_looks_like_expired_link(msg), msg)
+            self.assertTrue(looks_like_expired_link(msg), msg)
         for msg in (
             "ConnectionResetError: [WinError 10054]",
             "URLError: timed out",
             "HTTP 503 Service Unavailable",
         ):
-            self.assertFalse(_looks_like_expired_link(msg), msg)
+            self.assertFalse(looks_like_expired_link(msg), msg)
 
 
 if __name__ == "__main__":
